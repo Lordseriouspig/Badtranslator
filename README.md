@@ -1,6 +1,6 @@
 # Bad Translator
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)
+![Version](https://img.shields.io/badge/version-1.0.2-blue.svg)
 ![VS Code](https://img.shields.io/badge/vscode-^1.87.0-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 
