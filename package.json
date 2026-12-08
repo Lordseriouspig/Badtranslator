@@ -63,7 +63,7 @@
     "@types/node": "18.x",
     "eslint": "^8.57.0",
     "typescript": "^5.3.3",
-    "@vscode/test-cli": "^0.0.8",
+    "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^2.3.9"
   },
   "repository": {
