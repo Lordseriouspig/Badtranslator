@@ -17,26 +17,45 @@ function translateText(text, startingLang, targetLang) {
                 data += chunk;
             });
 
+            if (res.statusCode !== 200) {
+                reject(new Error(`Google Translate returned HTTP ${res.statusCode}`));
+                res.resume();
+                return;
+            }
+
             // Parse JSON response and extract translated text
             res.on('end', () => {
                 try {
-                    const translatedText = JSON.parse(data)[0][0][0];
+                    const response = JSON.parse(data);
+
+                    if (!response[0] || !response[0][0] || !response[0][0][0]) {
+                        throw new Error('Invalid translation response from Google Translate');
+                    }
+
+                    const translatedText = response[0]
+                        .map(part => part[0])
+                        .join('');
+
                     resolve(translatedText);
                 } catch (error) {
-                    reject(error.message);
+                    reject(error);
                 }
             });
         }).on('error', (error) => {
-            reject(error.message);
+            reject(error);
         });
     });
 }
 
 // Function to replace the original text with translated text
-function replaceText(editor, originalText, translatedText) {
-    editor.edit(editBuilder => {
-        editBuilder.replace(editor.selection, translatedText);
+async function replaceText(editor, selection, translatedText) {
+    const success = await editor.edit(editBuilder => {
+        editBuilder.replace(selection, translatedText);
     });
+
+    if (!success) {
+        throw new Error('Failed to replace selected text.');
+    }
 }
 
 // Function to generate a random language code
@@ -67,53 +86,83 @@ function hideStatusMessage() {
 async function translateTextCommand() {
     let editor = vscode.window.activeTextEditor;
     if (!editor) {
-        vscode.window.showErrorMessage("No active editor found!");
+        await vscode.window.showErrorMessage("No active editor found!");
         return;
     }
 
     let selection = editor.selection;
     let text = editor.document.getText(selection);
 
+    if (!text.trim()) {
+        await vscode.window.showWarningMessage(
+            "Please select some text to translate!"
+        );
+        return;
+    }
+
     // Get configuration settings
     const config = vscode.workspace.getConfiguration('badtranslator');
     const startLanguage = config.get('startLanguage');
     const endLanguage = config.get('endLanguage');
     const translationCount = config.get('translationCount');
+    let documentVersion = editor.document.version;
+
+    if (!Number.isInteger(translationCount) || translationCount < 1) {
+        throw new Error('Translation count must be a positive integer.');
+    }
 
     try {
         // Show status message
         showStatusMessage('Translating...');
 
         // Show progress bar
-        vscode.window.withProgress({
+        await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
             title: "Translating...",
             cancellable: false
-        }, async (progress, token) => {
+        }, async (progress) => {
             // Initialize progress value
-            progress.report({ increment: 0 });
+            progress.report({increment: 0});
 
             // Perform multiple translations
             let translatedText = text;
+            let currentLanguage = startLanguage;
+
             for (let i = 0; i < translationCount; i++) {
                 let targetLang = getRandomLanguage();
-                translatedText = await translateText(translatedText, startLanguage, targetLang);
+
+                translatedText = await translateText(
+                    translatedText,
+                    currentLanguage,
+                    targetLang
+                );
+
+                // Track the language of the translated text
+                currentLanguage = targetLang;
+
                 // Update progress bar
-                progress.report({ increment: (100 / translationCount) });
+                progress.report({
+                    increment: 100 / translationCount
+                });
             }
 
             // Translate the final translated text to the configured end language
-            let finalTranslatedText = await translateText(translatedText, startLanguage, endLanguage);
+            let finalTranslatedText = await translateText(
+                translatedText,
+                currentLanguage,
+                endLanguage
+            );
+
+            if (editor.document.version !== documentVersion) {
+                throw new Error('Document changed during translation. Please try again.');
+            }
 
             // Replace the original text with the final translated text
-            replaceText(editor, text, finalTranslatedText);
-
-            // Hide status message
-            hideStatusMessage();
+            await replaceText(editor, selection, finalTranslatedText);
         });
     } catch (error) {
-        vscode.window.showErrorMessage(`Translation failed: ${error}`);
-        // Hide status message
+        await vscode.window.showErrorMessage(`Translation failed: ${error}`);
+    } finally {
         hideStatusMessage();
     }
 }
@@ -122,5 +171,12 @@ async function translateTextCommand() {
 function activate(context) {
     let disposable = vscode.commands.registerCommand('badtranslator.translateText', translateTextCommand);
     context.subscriptions.push(disposable);
+    context.subscriptions.push({
+        dispose: () => {
+            if (statusBarItem) {
+                statusBarItem.dispose();
+            }
+        }
+    });
 }
 exports.activate = activate;
